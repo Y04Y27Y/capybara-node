@@ -13,6 +13,12 @@ const server=http.createServer((req,res)=>{
     if(!lines.length&&process.env.RAILWAY_PUBLIC_DOMAIN)lines.push(mk(process.env.RAILWAY_PUBLIC_DOMAIN,process.env.LABEL||'节点'));
     res.writeHead(200,{'Content-Type':'text/plain'});return res.end(Buffer.from(lines.join('\n')).toString('base64'));
   }
+  if(req.url==='/clash'){
+    const us=process.env.US_DOMAIN,sg=process.env.SG_DOMAIN;
+    const proxy=(name,d)=>`  - name: "${name}"\n    type: vless\n    server: ${d}\n    port: 443\n    uuid: ${UUID}\n    network: ws\n    tls: true\n    udp: false\n    servername: ${d}\n    ws-opts:\n      path: /ws\n      headers:\n        Host: ${d}`;
+    const yaml=`port: 7890\nsocks-port: 7891\nallow-lan: false\nmode: rule\nlog-level: info\nproxies:\n${proxy('美国加利福尼亚机房',us)}\n${proxy('新加坡机房',sg)}\nproxy-groups:\n  - name: 节点选择\n    type: select\n    proxies:\n      - 美国加利福尼亚机房\n      - 新加坡机房\n      - DIRECT\nrules:\n  - GEOIP,CN,DIRECT\n  - MATCH,节点选择\n`;
+    res.writeHead(200,{'Content-Type':'text/yaml'});return res.end(yaml);
+  }
   res.writeHead(404);res.end('not found');
 });
 server.on('upgrade',(req,socket)=>{

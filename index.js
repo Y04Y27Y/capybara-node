@@ -1,0 +1,70 @@
+const http=require('http'),net=require('net'),crypto=require('crypto');
+const PORT=8080;
+const UUID=process.env.UUID||'123e4567-e89b-12d3-a456-426614174000';
+function uuidBytes(u){return Buffer.from(u.replace(/-/g,''),'hex')}
+const server=http.createServer((req,res)=>{
+  if(req.url==='/'){res.writeHead(200,{'Content-Type':'text/plain'});return res.end('ok')}
+  if(req.url==='/sub'){
+    const us=process.env.US_DOMAIN,sg=process.env.SG_DOMAIN;
+    const mk=(d,label)=>`vless://${UUID}@${d}:443?encryption=none&security=tls&type=ws&host=${d}&path=%2Fws#${encodeURIComponent(label)}`;
+    let lines=[];
+    if(us)lines.push(mk(us,'美国加利福尼亚机房'));
+    if(sg)lines.push(mk(sg,'新加坡机房'));
+    if(!lines.length&&process.env.RAILWAY_PUBLIC_DOMAIN)lines.push(mk(process.env.RAILWAY_PUBLIC_DOMAIN,process.env.LABEL||'节点'));
+    res.writeHead(200,{'Content-Type':'text/plain'});return res.end(Buffer.from(lines.join('\n')).toString('base64'));
+  }
+  res.writeHead(404);res.end('not found');
+});
+server.on('upgrade',(req,socket)=>{
+  if(!req.url.startsWith('/ws'))return socket.destroy();
+  const key=req.headers['sec-websocket-key'];
+  const accept=crypto.createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');
+  let buf=Buffer.alloc(0),remote=null,headerDone=false;
+  function sendFrame(data){
+    let h;const len=data.length;
+    if(len<126){h=Buffer.from([0x82,len])}
+    else if(len<65536){h=Buffer.alloc(4);h[0]=0x82;h[1]=126;h.writeUInt16BE(len,2)}
+    else{h=Buffer.alloc(10);h[0]=0x82;h[1]=127;h.writeBigUInt64BE(BigInt(len),2)}
+    socket.write(Buffer.concat([h,data]));
+  }
+  socket.on('data',chunk=>{
+    buf=Buffer.concat([buf,chunk]);
+    while(true){
+      if(buf.length<2)return;
+      const op=buf[0]&0x0f;let len=buf[1]&0x7f,off=2;
+      if(len===126){if(buf.length<4)return;len=buf.readUInt16BE(2);off=4}
+      else if(len===127){if(buf.length<10)return;len=Number(buf.readBigUInt64BE(2));off=10}
+      const masked=(buf[1]&0x80)!==0;let mask;
+      if(masked){if(buf.length<off+4)return;mask=buf.slice(off,off+4);off+=4}
+      if(buf.length<off+len)return;
+      let payload=Buffer.from(buf.slice(off,off+len));buf=buf.slice(off+len);
+      if(masked)for(let i=0;i<payload.length;i++)payload[i]^=mask[i%4];
+      if(op===8)return socket.end();
+      if(op===9){continue}
+      if(op!==2&&op!==1&&op!==0)continue;
+      if(!headerDone){
+        // VLESS: ver(1) uuid(16) addonLen(1) addon cmd(1) port(2) addrType(1) addr
+        if(payload.length<24)return socket.destroy();
+        if(!payload.slice(1,17).equals(uuidBytes(UUID)))return socket.destroy();
+        let p=17;const addon=payload[p++];p+=addon;
+        const cmd=payload[p++];const port=payload.readUInt16BE(p);p+=2;
+        const type=payload[p++];let host;
+        if(type===1){host=[...payload.slice(p,p+4)].join('.');p+=4}
+        else if(type===2){const l=payload[p++];host=payload.slice(p,p+l).toString();p+=l}
+        else if(type===3){host=payload.slice(p,p+16).toString('hex').replace(/(.{4})/g,'$1:').slice(0,-1);p+=16}
+        else return socket.destroy();
+        if(cmd!==1)return socket.destroy();
+        headerDone=true;
+        const rest=payload.slice(p);
+        sendFrame(Buffer.from([payload[0],0]));
+        remote=net.connect(port,host,()=>{if(rest.length)remote.write(rest)});
+        remote.on('data',d=>sendFrame(d));
+        remote.on('error',()=>socket.destroy());
+        remote.on('close',()=>socket.end());
+      }else if(remote){remote.write(payload)}
+    }
+  });
+  socket.on('error',()=>{if(remote)remote.destroy()});
+});
+server.listen(PORT,()=>console.log('listening',PORT));

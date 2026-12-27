@@ -1,5 +1,5 @@
 const http=require('http'),net=require('net'),crypto=require('crypto');
-const PORT=Number(process.env.PORT)||8080;
+const PORT=8080;
 const UUID=process.env.UUID||'123e4567-e89b-12d3-a456-426614174000';
 function uuidBytes(u){return Buffer.from(u.replace(/-/g,''),'hex')}
 const server=http.createServer((req,res)=>{
@@ -17,7 +17,8 @@ const server=http.createServer((req,res)=>{
     const us=process.env.US_DOMAIN,sg=process.env.SG_DOMAIN;
     const proxy=(name,d)=>`  - name: "${name}"\n    type: vless\n    server: ${d}\n    port: 443\n    uuid: ${UUID}\n    network: ws\n    tls: true\n    udp: false\n    servername: ${d}\n    ws-opts:\n      path: /ws\n      headers:\n        Host: ${d}`;
     const warp=`  - name: "WARP"\n    type: wireguard\n    server: engage.cloudflareclient.com\n    port: 2408\n    ip: 172.16.0.2\n    ipv6: 2606:4700:110:8bb6:a3c:76ba:a2bd:82fd\n    private-key: UNJuN5oqYqt+RvnISqxBMneMam2GdOq/y/jw9+ZUvlo=\n    public-key: bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=\n    udp: true\n    mtu: 1280\n    dns:\n      - 1.1.1.1`;
-    const yaml=`port: 7890\nsocks-port: 7891\nallow-lan: false\nmode: rule\nlog-level: info\nproxies:\n${proxy('美国加利福尼亚机房',us)}\n${proxy('新加坡机房',sg)}\n${warp}\nproxy-groups:\n  - name: 节点选择\n    type: select\n    proxies:\n      - WARP\n      - 美国加利福尼亚机房\n      - 新加坡机房\n      - DIRECT\nrules:\n  - GEOIP,CN,DIRECT\n  - MATCH,节点选择\n`;
+    const prisma='tnbfy0pfkrcw95g69wed2rsb.sin.prisma.build';
+    const yaml=`mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: info\nipv6: false\nproxies:\n${proxy('Prisma-SG',prisma)}\n${proxy('Railway-US',us)}\n${proxy('Railway-SG',sg)}\nproxy-groups:\n  - name: "AUTO"\n    type: url-test\n    url: https://www.gstatic.com/generate_204\n    interval: 120\n    tolerance: 50\n    proxies:\n      - "Prisma-SG"\n      - "Railway-US"\n      - "Railway-SG"\n  - name: "PROXY"\n    type: select\n    proxies:\n      - "AUTO"\n      - "Prisma-SG"\n      - "Railway-US"\n      - "Railway-SG"\nrules:\n  - DOMAIN-KEYWORD,muse,DIRECT\n  - DOMAIN-SUFFIX,meta.ai,DIRECT\n  - DOMAIN-SUFFIX,facebook.com,DIRECT\n  - GEOIP,CN,DIRECT\n  - MATCH,PROXY\n`;
     res.writeHead(200,{'Content-Type':'text/yaml'});return res.end(yaml);
   }
   res.writeHead(404);res.end('not found');
@@ -74,4 +75,4 @@ server.on('upgrade',(req,socket)=>{
   });
   socket.on('error',()=>{if(remote)remote.destroy()});
 });
-server.listen(PORT,'0.0.0.0',()=>console.log('listening',PORT));
+server.listen(PORT,()=>console.log('listening',PORT));

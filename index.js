@@ -1,5 +1,5 @@
 const http=require('http'),net=require('net'),crypto=require('crypto');
-const PORT=8080;
+const PORT=Number(process.env.PORT)||8080;
 const UUID=process.env.UUID||'123e4567-e89b-12d3-a456-426614174000';
 function uuidBytes(u){return Buffer.from(u.replace(/-/g,''),'hex')}
 const server=http.createServer((req,res)=>{
@@ -74,4 +74,4 @@ server.on('upgrade',(req,socket)=>{
   });
   socket.on('error',()=>{if(remote)remote.destroy()});
 });
-server.listen(PORT,()=>console.log('listening',PORT));
+server.listen(PORT,'0.0.0.0',()=>console.log('listening',PORT));

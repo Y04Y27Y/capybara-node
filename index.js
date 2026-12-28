@@ -3,7 +3,7 @@ const PORT=process.env.PORT||8080;
 const UUID=process.env.UUID||'123e4567-e89b-12d3-a456-426614174000';
 function uuidBytes(u){return Buffer.from(u.replace(/-/g,''),'hex')}
 const server=http.createServer((req,res)=>{
-  if(req.url.split('?')[0]==='/'){res.writeHead(200,{'Content-Type':'text/plain'});return res.end('ok')}
+  if(req.url==='/'||req.url.startsWith('/?')){res.writeHead(200,{'Content-Type':'text/plain'});return res.end('ok')}
   if(req.url==='/sub'){
     const us=process.env.US_DOMAIN,sg=process.env.SG_DOMAIN;
     const mk=(d,label)=>`vless://${UUID}@${d}:443?encryption=none&security=tls&type=ws&host=${d}&path=%2Fws#${encodeURIComponent(label)}`;
@@ -19,7 +19,8 @@ const server=http.createServer((req,res)=>{
     const warp=`  - name: "WARP"\n    type: wireguard\n    server: engage.cloudflareclient.com\n    port: 2408\n    ip: 172.16.0.2\n    ipv6: 2606:4700:110:8bb6:a3c:76ba:a2bd:82fd\n    private-key: UNJuN5oqYqt+RvnISqxBMneMam2GdOq/y/jw9+ZUvlo=\n    public-key: bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=\n    udp: true\n    mtu: 1280\n    dns:\n      - 1.1.1.1`;
     const prisma='tnbfy0pfkrcw95g69wed2rsb.sin.prisma.build';
     const tokyo='ir8elvci5qvybqi8c6dk5kjt.nrt.prisma.build';
-    const yaml=`mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: info\nipv6: false\nproxies:\n${proxy('Prisma-Tokyo',tokyo)}\n${proxy('Prisma-SG',prisma)}\n${proxy('Railway-US',us)}\n${proxy('Railway-SG',sg)}\nproxy-groups:\n  - name: "AUTO"\n    type: url-test\n    url: https://www.gstatic.com/generate_204\n    interval: 120\n    tolerance: 50\n    proxies:\n      - "Prisma-Tokyo"\n      - "Prisma-SG"\n      - "Railway-US"\n      - "Railway-SG"\n  - name: "PROXY"\n    type: select\n    proxies:\n      - "AUTO"\n      - "Prisma-Tokyo"\n      - "Prisma-SG"\n      - "Railway-US"\n      - "Railway-SG"\nrules:\n  - DOMAIN-KEYWORD,muse,DIRECT\n  - DOMAIN-SUFFIX,meta.ai,DIRECT\n  - DOMAIN-SUFFIX,facebook.com,DIRECT\n  - GEOIP,CN,DIRECT\n  - MATCH,PROXY\n`;
+    const cloady='capybara-node-ix4sdyfd-rapid-canyon-16.cloady.cc';
+    const yaml=`mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: info\nipv6: false\nproxies:\n${proxy('Cloady-JP',cloady)}\n${proxy('Prisma-Tokyo',tokyo)}\n${proxy('Prisma-SG',prisma)}\n${proxy('Railway-US',us)}\n${proxy('Railway-SG',sg)}\nproxy-groups:\n  - name: "AUTO"\n    type: url-test\n    url: https://www.gstatic.com/generate_204\n    interval: 120\n    tolerance: 50\n    proxies:\n      - "Cloady-JP"\n      - "Prisma-Tokyo"\n      - "Prisma-SG"\n      - "Railway-US"\n      - "Railway-SG"\n  - name: "PROXY"\n    type: select\n    proxies:\n      - "AUTO"\n      - "Cloady-JP"\n      - "Prisma-Tokyo"\n      - "Prisma-SG"\n      - "Railway-US"\n      - "Railway-SG"\nrules:\n  - DOMAIN-KEYWORD,muse,DIRECT\n  - DOMAIN-SUFFIX,meta.ai,DIRECT\n  - DOMAIN-SUFFIX,facebook.com,DIRECT\n  - GEOIP,CN,DIRECT\n  - MATCH,PROXY\n`;
     res.writeHead(200,{'Content-Type':'text/yaml'});return res.end(yaml);
   }
   res.writeHead(404);res.end('not found');

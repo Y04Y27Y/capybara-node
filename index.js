@@ -3,7 +3,7 @@ const PORT=process.env.PORT||8080;
 const UUID=process.env.UUID||'123e4567-e89b-12d3-a456-426614174000';
 function uuidBytes(u){return Buffer.from(u.replace(/-/g,''),'hex')}
 const server=http.createServer((req,res)=>{
-  if(req.url==='/'){res.writeHead(200,{'Content-Type':'text/plain'});return res.end('ok')}
+  if(req.url.split('?')[0]==='/'){res.writeHead(200,{'Content-Type':'text/plain'});return res.end('ok')}
   if(req.url==='/sub'){
     const us=process.env.US_DOMAIN,sg=process.env.SG_DOMAIN;
     const mk=(d,label)=>`vless://${UUID}@${d}:443?encryption=none&security=tls&type=ws&host=${d}&path=%2Fws#${encodeURIComponent(label)}`;

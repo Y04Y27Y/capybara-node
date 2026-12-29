@@ -15,12 +15,12 @@ const server=http.createServer((req,res)=>{
   }
   if(req.url==='/clash'){
     const us=process.env.US_DOMAIN,sg=process.env.SG_DOMAIN;
-    const proxy=(name,d)=>`  - name: "${name}"\n    type: vless\n    server: ${d}\n    port: 443\n    uuid: ${UUID}\n    network: ws\n    tls: true\n    udp: false\n    servername: ${d}\n    ws-opts:\n      path: /ws\n      headers:\n        Host: ${d}`;
+    const proxy=(name,d)=>`  - name: "${name}"\n    type: vless\n    server: ${d}\n    port: 443\n    uuid: ${UUID}\n    network: ws\n    tls: true\n    udp: false\n    servername: ${d}\n    ws-opts:\n      path: /ws\n      max-early-data: 2048\n      early-data-header-name: Sec-WebSocket-Protocol\n      headers:\n        Host: ${d}`;
     const warp=`  - name: "WARP"\n    type: wireguard\n    server: engage.cloudflareclient.com\n    port: 2408\n    ip: 172.16.0.2\n    ipv6: 2606:4700:110:8bb6:a3c:76ba:a2bd:82fd\n    private-key: UNJuN5oqYqt+RvnISqxBMneMam2GdOq/y/jw9+ZUvlo=\n    public-key: bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=\n    udp: true\n    mtu: 1280\n    dns:\n      - 1.1.1.1`;
     const prisma='tnbfy0pfkrcw95g69wed2rsb.sin.prisma.build';
     const tokyo='ir8elvci5qvybqi8c6dk5kjt.nrt.prisma.build';
     const cloady='capybara-node-ix4sdyfd-rapid-canyon-16.cloady.cc';
-    const yaml=`mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: info\nipv6: false\nproxies:\n${proxy('Cloady-JP',cloady)}\n${proxy('Prisma-Tokyo',tokyo)}\n${proxy('Prisma-SG',prisma)}\n${proxy('Railway-US',us)}\n${proxy('Railway-SG',sg)}\nproxy-groups:\n  - name: "AUTO"\n    type: url-test\n    url: https://www.gstatic.com/generate_204\n    interval: 120\n    tolerance: 50\n    proxies:\n      - "Cloady-JP"\n      - "Prisma-Tokyo"\n      - "Prisma-SG"\n      - "Railway-US"\n      - "Railway-SG"\n  - name: "PROXY"\n    type: select\n    proxies:\n      - "AUTO"\n      - "Cloady-JP"\n      - "Prisma-Tokyo"\n      - "Prisma-SG"\n      - "Railway-US"\n      - "Railway-SG"\nrules:\n  - DOMAIN-KEYWORD,muse,DIRECT\n  - DOMAIN-SUFFIX,meta.ai,DIRECT\n  - DOMAIN-SUFFIX,facebook.com,DIRECT\n  - GEOIP,CN,DIRECT\n  - MATCH,PROXY\n`;
+    const yaml=`mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: info\nipv6: false\nproxies:\n${proxy('Prisma-Tokyo',tokyo)}\n${proxy('Prisma-SG',prisma)}\n${proxy('Railway-US',us)}\n${proxy('Railway-SG',sg)}\nproxy-groups:\n  - name: "AUTO"\n    type: url-test\n    url: https://cp.cloudflare.com/generate_204\n    interval: 300\n    tolerance: 50\n    proxies:\n      - "Prisma-Tokyo"\n      - "Prisma-SG"\n      - "Railway-US"\n      - "Railway-SG"\n  - name: "PROXY"\n    type: select\n    proxies:\n      - "AUTO"\n      - "Prisma-Tokyo"\n      - "Prisma-SG"\n      - "Railway-US"\n      - "Railway-SG"\nrules:\n  - DOMAIN-KEYWORD,muse,DIRECT\n  - DOMAIN-SUFFIX,meta.ai,DIRECT\n  - DOMAIN-SUFFIX,facebook.com,DIRECT\n  - GEOIP,CN,DIRECT\n  - MATCH,PROXY\n`;
     res.writeHead(200,{'Content-Type':'text/yaml'});return res.end(yaml);
   }
   res.writeHead(404);res.end('not found');
@@ -29,7 +29,10 @@ server.on('upgrade',(req,socket)=>{
   if(!req.url.startsWith('/ws'))return socket.destroy();
   const key=req.headers['sec-websocket-key'];
   const accept=crypto.createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  socket.setNoDelay(true);
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');
+  const pingTimer=setInterval(()=>{try{socket.write(Buffer.from([0x89,0]))}catch(e){}},25000);
+  socket.on('close',()=>clearInterval(pingTimer));
   let buf=Buffer.alloc(0),remote=null,headerDone=false;
   function sendFrame(data){
     let h;const len=data.length;
@@ -51,8 +54,12 @@ server.on('upgrade',(req,socket)=>{
       let payload=Buffer.from(buf.slice(off,off+len));buf=buf.slice(off+len);
       if(masked)for(let i=0;i<payload.length;i++)payload[i]^=mask[i%4];
       if(op===8)return socket.end();
-      if(op===9){continue}
+      if(op===9){try{socket.write(Buffer.from([0x8a,0]))}catch(e){} continue}
       if(op!==2&&op!==1&&op!==0)continue;
+      handlePayload(payload);
+    }
+  });
+  function handlePayload(payload){
       if(!headerDone){
         // VLESS: ver(1) uuid(16) addonLen(1) addon cmd(1) port(2) addrType(1) addr
         if(payload.length<24)return socket.destroy();
@@ -68,13 +75,15 @@ server.on('upgrade',(req,socket)=>{
         headerDone=true;
         const rest=payload.slice(p);
         sendFrame(Buffer.from([payload[0],0]));
-        remote=net.connect(port,host,()=>{if(rest.length)remote.write(rest)});
+        remote=net.connect(port,host,()=>{remote.setNoDelay(true);if(rest.length)remote.write(rest)});
         remote.on('data',d=>sendFrame(d));
         remote.on('error',()=>socket.destroy());
         remote.on('close',()=>socket.end());
       }else if(remote){remote.write(payload)}
-    }
-  });
+  }
+  // WebSocket early-data: VLESS header arrives base64url in Sec-WebSocket-Protocol, saves one RTT
+  const early=req.headers['sec-websocket-protocol'];
+  if(early){try{const p=Buffer.from(early.replace(/-/g,'+').replace(/_/g,'/'),'base64');if(p.length)handlePayload(p)}catch(e){}}
   socket.on('error',()=>{if(remote)remote.destroy()});
 });
 server.listen(PORT,()=>console.log('listening',PORT));
